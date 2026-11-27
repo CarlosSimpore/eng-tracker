@@ -1,0 +1,11 @@
+# Build artifacts
+cli/target/
+labs/*/target/
+labs/*/__pycache__/
+labs/*/.pytest_cache/
+labs/*/.venv/
+**/*.pyc
+
+# Local tool / env config
+.claude/
+.env

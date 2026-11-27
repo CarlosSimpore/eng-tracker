@@ -1,0 +1,20 @@
+[package]
+name = "eng-tracker"
+version = "0.1.0"
+edition = "2021"
+description = "CLI de pilotage Proof-of-Work pour le programme de formation sur 12 semaines"
+
+[[bin]]
+name = "track"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+chrono = { version = "0.4", features = ["serde"] }
+clap = { version = "4", features = ["derive", "env"] }
+serde = { version = "1", features = ["derive"] }
+thiserror = "2"
+toml = "0.8"
+
+[dev-dependencies]
+tempfile = "3"

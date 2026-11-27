@@ -1,0 +1,204 @@
+[program]
+title = "Programme d'Ingénierie Senior — 12 Semaines"
+duration_weeks = 12
+
+# ==============================================================================
+# Structure des 4 phases (Semaines 1 à 12)
+# ==============================================================================
+
+[[phases]]
+id = "phase_1"
+name = "Fondations CS, Maths appliquées, Architecture SOLID & Bases IA"
+weeks = [1, 2, 3]
+pillars = ["cs_algo", "math", "architecture", "ai_engineering", "product_branding"]
+focus = "Maîtriser la complexité, la mémoire, l'algèbre linéaire, les principes SOLID et la descente de gradient sans framework."
+
+[[phases]]
+id = "phase_2"
+name = "Systèmes Linux, Concurrence, Full-Stack Rust/Python & Patterns distribués"
+weeks = [4, 5, 6]
+pillars = ["cs_algo", "architecture", "fullstack_iot", "ai_engineering"]
+focus = "Asynchronisme, IPC/réseau, APIs robustes, persistence ACID et patterns de résilience."
+
+[[phases]]
+id = "phase_3"
+name = "Ingénierie IA appliquée, IoT/Edge, Next.js & Flutter UI/UX"
+weeks = [7, 8, 9]
+pillars = ["ai_engineering", "fullstack_iot", "architecture", "math"]
+focus = "RAG/évaluations, télémétrie IoT offline-first, interfaces réactives Next.js & Flutter."
+
+[[phases]]
+id = "phase_4"
+name = "Capstone Production, Fiabilité, Gestion de projet & Personal Branding"
+weeks = [10, 11, 12]
+pillars = ["fullstack_iot", "architecture", "product_branding", "ai_engineering"]
+focus = "Système complet end-to-end, observabilité, post-mortems, études de cas et diffusion publique."
+
+# ==============================================================================
+# Semaine 1 — Fondations (6 sessions concrètes)
+# ==============================================================================
+
+[[sessions]]
+id = "s01_d01"
+week = 1
+day = 1
+pillar = "cs_algo"
+lab_type = "rust"
+title = "Pseudo-code, Big-O, benchmark recherche/tri et structures de base"
+objective = "Formaliser des algorithmes en pseudo-code avec invariants, implémenter recherche binaire et tri fusion/rapide en Rust, et mesurer empiriquement leur croissance asymptotique."
+key_concepts = [
+  "Notation Big-O, Theta, Omega et coût amorti",
+  "Invariants de boucle et terminaison",
+  "Recherche linéaire vs recherche binaire",
+  "Tri par insertion vs tri fusion (O(n log n))",
+  "Micro-benchmarking déterministe (std::time::Instant, black_box)",
+]
+validation_criteria = [
+  "pseudocode.md complété avec invariants et complexité temps/espace prouvés",
+  "Implémentations génériques de recherche binaire et tri fusion sans unwrap()",
+  "Cas limites couverts par tests unitaires (tableau vide, taille 1, doublons, déjà trié, ordre inverse)",
+  "cargo test passe à 100%",
+]
+
+[sessions.verification]
+deliverables = ["pseudocode.md", "src/lib.rs"]
+min_non_template_lines = 10
+test_command = ["cargo", "test"]
+commit_type = "feat"
+
+[[sessions]]
+id = "s01_d02"
+week = 1
+day = 2
+pillar = "cs_algo"
+lab_type = "rust"
+title = "Mémoire (stack vs heap, cache CPU, ownership) et profilage Ubuntu"
+objective = "Comprendre la disposition mémoire (stack, heap, alignement, localité spatiale AoS vs SoA) en Rust et observer l'impact des défauts de cache sur Linux."
+key_concepts = [
+  "Stack frame, heap allocation (Box, Vec) et coût des indirections",
+  "Lignes de cache L1/L2 (64 octets) et préfetch matériel",
+  "Array of Structures (AoS) vs Structure of Arrays (SoA)",
+  "Ownership, borrowing et zéro-copie via slices",
+  "Profilage Linux (perf stat / valgrind / /usr/bin/time -v)",
+]
+validation_criteria = [
+  "pseudocode.md documente le modèle mémoire, les invariants de layout et l'analyse de localité",
+  "Implémentation comparative AoS vs SoA avec vérification d'équivalence des résultats",
+  "Mesure de temps documentée dans pseudocode.md (avec observation de l'écart)",
+  "cargo test passe à 100%",
+]
+
+[sessions.verification]
+deliverables = ["pseudocode.md", "src/lib.rs"]
+min_non_template_lines = 10
+test_command = ["cargo", "test"]
+commit_type = "perf"
+
+[[sessions]]
+id = "s01_d03"
+week = 1
+day = 3
+pillar = "math"
+lab_type = "python"
+title = "Algèbre linéaire appliquée : vecteurs, matrices et similarité cosinus"
+objective = "Implémenter les opérations fondamentales d'algèbre linéaire (produit scalaire, norme L2, multiplication matricielle, similarité cosinus) avec NumPy ou Python pur et valider les propriétés algébriques par tests."
+key_concepts = [
+  "Produit scalaire et interprétation géométrique",
+  "Normes L1, L2 et normalisation de vecteurs",
+  "Multiplication matrice-vecteur et matrice-matrice",
+  "Similarité cosinus et recherche de plus proche voisin",
+  "Stabilité numérique (vecteur nul, epsilon, précision flottante)",
+]
+validation_criteria = [
+  "pseudocode.md décrit les formules, dimensions attendues et cas limites (vecteur nul)",
+  "solution.py implémente dot_product, l2_norm, matmul et cosine_similarity",
+  "test_solution.py vérifie orthogonalité, colinéarité, vecteur nul et dimensions incompatibles",
+  "pytest passe à 100%",
+]
+
+[sessions.verification]
+deliverables = ["pseudocode.md", "solution.py", "test_solution.py"]
+min_non_template_lines = 10
+test_command = ["pytest", "-q"]
+commit_type = "feat"
+
+[[sessions]]
+id = "s01_d04"
+week = 1
+day = 4
+pillar = "architecture"
+lab_type = "rust"
+title = "Refactoring SOLID et Clean Architecture d'un mini-module métier"
+objective = "Refactorer un service couplé (logique métier + persistance + notification) en appliquant SRP, OCP et DIP via traits Rust et injection de dépendances testable."
+key_concepts = [
+  "Single Responsibility Principle (SRP) et séparation domaine/infra",
+  "Open/Closed Principle (OCP) par polymorphisme statique/dynamique",
+  "Dependency Inversion Principle (DIP) via traits",
+  "Ports & Adapters (Hexagonal / Clean Architecture)",
+  "Doublures de test (Fake / Stub en mémoire) sans framework de mock lourd",
+]
+validation_criteria = [
+  "pseudocode.md modélise les frontières domaine/ports/adapteurs et les invariants métier",
+  "Le domaine ne dépend d'aucun détail d'I/O concret",
+  "Au moins deux implémentations de port (ex: mémoire + autre) et tests unitaires complets",
+  "cargo test passe à 100%",
+]
+
+[sessions.verification]
+deliverables = ["pseudocode.md", "src/lib.rs"]
+min_non_template_lines = 10
+test_command = ["cargo", "test"]
+commit_type = "refactor"
+
+[[sessions]]
+id = "s01_d05"
+week = 1
+day = 5
+pillar = "ai_engineering"
+lab_type = "python"
+title = "Descente de gradient from scratch et vérification numérique"
+objective = "Implémenter une descente de gradient batch from scratch (sans PyTorch/scikit-learn) pour une régression linéaire univariée/multivariée et vérifier les dérivées analytiques par différences finies."
+key_concepts = [
+  "Fonction de coût MSE et surface convexe",
+  "Gradient analytique vs gradient numérique (différences finies centrées)",
+  "Taux d'apprentissage (learning rate), convergence et divergence",
+  "Critère d'arrêt et normalisation des entrées",
+  "Tests de non-régression de convergence",
+]
+validation_criteria = [
+  "pseudocode.md détaille la dérivation du gradient, les invariants et le critère d'arrêt",
+  "solution.py implémente mse_loss, numerical_gradient et gradient_descent sans framework ML",
+  "test_solution.py valide la cohérence gradient analytique/numérique et la convergence sur jeu synthétique",
+  "pytest passe à 100%",
+]
+
+[sessions.verification]
+deliverables = ["pseudocode.md", "solution.py", "test_solution.py"]
+min_non_template_lines = 10
+test_command = ["pytest", "-q"]
+commit_type = "feat"
+
+[[sessions]]
+id = "s01_d06"
+week = 1
+day = 6
+pillar = "product_branding"
+lab_type = "markdown"
+title = "ADR #001 (architecture eng-tracker) et brouillon Build in Public"
+objective = "Formaliser les décisions architecturales de eng-tracker dans un ADR structuré et synthétiser les apprentissages factuels de la Semaine 1 dans un post Build in Public."
+key_concepts = [
+  "Architecture Decision Record (Contexte, Options, Décision, Conséquences)",
+  "Arbitrages KISS / YAGNI / séparation données immuables vs état",
+  "Communication technique concise basée sur des faits vérifiables",
+  "Rétrospective hebdomadaire orientée preuves",
+]
+validation_criteria = [
+  "adr-001.md complété selon adr/000-template.md avec au moins 2 alternatives comparées",
+  "build-in-public.md rédigé avec métriques/faits réels tirés du journal de la semaine 1",
+  "pseudocode.md ou note de synthèse structurée complétée",
+]
+
+[sessions.verification]
+deliverables = ["pseudocode.md", "adr-001.md", "build-in-public.md"]
+min_non_template_lines = 12
+commit_type = "docs"
