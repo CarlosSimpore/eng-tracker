@@ -1,4 +1,5 @@
 pub mod args;
+mod markdown;
 
 use anyhow::Result;
 use clap::Parser;
@@ -122,13 +123,35 @@ fn dispatch(cli: Cli) -> Result<ExitCode> {
         Commands::Coach {
             mode,
             dry_run,
+            interactive,
+            print,
+            raw,
             session,
         } => {
-            let out =
-                coach::execute_coach(&repo, &runner, mode.into(), session.as_deref(), dry_run)?;
+            let interactive_override = if interactive {
+                Some(true)
+            } else if print {
+                Some(false)
+            } else {
+                None
+            };
+            let use_markdown = markdown::should_render_markdown(raw);
+
+            let out = coach::execute_coach(
+                &repo,
+                &runner,
+                mode.into(),
+                session.as_deref(),
+                dry_run,
+                interactive_override,
+                use_markdown,
+            )?;
             if dry_run {
                 print!("{}", out.prompt);
                 return Ok(ExitCode::SUCCESS);
+            }
+            if let Some(md) = out.response_markdown.as_deref() {
+                markdown::render_markdown(md);
             }
             let code = out.exit_code.unwrap_or(0);
             if code == 0 {

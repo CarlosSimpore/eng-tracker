@@ -8,7 +8,9 @@ use crate::domain::error::DomainError;
 pub struct CoachOutput {
     pub session_id: String,
     pub mode: CoachMode,
+    pub interactive: bool,
     pub prompt: String,
+    pub response_markdown: Option<String>,
     pub exit_code: Option<i32>,
 }
 
@@ -18,6 +20,8 @@ pub fn execute_coach(
     mode: CoachMode,
     session_id: Option<&str>,
     dry_run: bool,
+    interactive_override: Option<bool>,
+    render_markdown: bool,
 ) -> Result<CoachOutput> {
     let config = repo.load_config()?;
     let roadmap = repo.load_roadmap()?;
@@ -33,25 +37,48 @@ pub fn execute_coach(
     };
 
     let template = repo.read_prompt_template(mode)?;
-    let pseudocode = repo.read_lab_file(&session.id, "pseudocode.md")?;
-    let sources = repo.collect_lab_sources(&session.id)?;
-
-    let prompt = assemble_coach_prompt(&template, session, pseudocode.as_deref(), &sources);
-
-    let exit_code = if dry_run {
-        None
+    let (pseudocode, sources) = if mode.includes_lab_context() {
+        (
+            repo.read_lab_file(&session.id, "pseudocode.md")?,
+            repo.collect_lab_sources(&session.id)?,
+        )
     } else {
-        if config.coach.cmd.trim().is_empty() {
-            bail!("`coach.cmd` ne peut pas être vide dans config.toml");
-        }
-        let code = runner.run_coach(&config.coach, &prompt, repo.root_dir())?;
-        Some(code)
+        (None, Vec::new())
     };
+
+    let prompt = assemble_coach_prompt(mode, &template, session, pseudocode.as_deref(), &sources);
+    let interactive = config.coach.is_interactive_mode(mode, interactive_override);
+
+    if dry_run {
+        return Ok(CoachOutput {
+            session_id: session.id.clone(),
+            mode,
+            interactive,
+            prompt,
+            response_markdown: None,
+            exit_code: None,
+        });
+    }
+
+    if config.coach.cmd.trim().is_empty() {
+        bail!("`coach.cmd` ne peut pas être vide dans config.toml");
+    }
+
+    let capture_stdout = !interactive && render_markdown;
+    let run_result = runner.run_coach(
+        &config.coach,
+        &prompt,
+        repo.root_dir(),
+        interactive,
+        capture_stdout,
+    )?;
 
     Ok(CoachOutput {
         session_id: session.id.clone(),
         mode,
+        interactive,
         prompt,
-        exit_code,
+        response_markdown: run_result.stdout,
+        exit_code: Some(run_result.exit_code),
     })
 }

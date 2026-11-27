@@ -5,7 +5,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use tempfile::TempDir;
 
-use eng_tracker::app::ports::{CommandOutput, CommandRunner, WorkspaceRepo};
+use eng_tracker::app::ports::{CoachRunResult, CommandOutput, CommandRunner, WorkspaceRepo};
 use eng_tracker::app::{coach, status, today, verify};
 use eng_tracker::domain::coach::CoachMode;
 use eng_tracker::domain::config::{AppConfig, CoachConfig, PromptTransport};
@@ -15,9 +15,17 @@ use eng_tracker::domain::roadmap::Roadmap;
 use eng_tracker::infra::fs_repo::FsWorkspaceRepo;
 use eng_tracker::infra::process::StdCommandRunner;
 
+#[derive(Debug, Clone)]
+struct RecordedCoachCall {
+    coach: CoachConfig,
+    prompt: String,
+    interactive: bool,
+    capture_stdout: bool,
+}
+
 struct MockRunner {
     test_success: bool,
-    coach_calls: RefCell<Vec<(CoachConfig, String)>>,
+    coach_calls: RefCell<Vec<RecordedCoachCall>>,
 }
 
 impl MockRunner {
@@ -47,11 +55,28 @@ impl CommandRunner for MockRunner {
         })
     }
 
-    fn run_coach(&self, coach: &CoachConfig, prompt: &str, _working_dir: &Path) -> Result<i32> {
-        self.coach_calls
-            .borrow_mut()
-            .push((coach.clone(), prompt.to_string()));
-        Ok(0)
+    fn run_coach(
+        &self,
+        coach: &CoachConfig,
+        prompt: &str,
+        _working_dir: &Path,
+        interactive: bool,
+        capture_stdout: bool,
+    ) -> Result<CoachRunResult> {
+        self.coach_calls.borrow_mut().push(RecordedCoachCall {
+            coach: coach.clone(),
+            prompt: prompt.to_string(),
+            interactive,
+            capture_stdout,
+        });
+        Ok(CoachRunResult {
+            exit_code: 0,
+            stdout: if capture_stdout {
+                Some("# Réponse coach".to_string())
+            } else {
+                None
+            },
+        })
     }
 }
 
@@ -80,7 +105,13 @@ fn setup_workspace_from_repo() -> TempDir {
         root.join("state/progress.toml"),
     )
     .unwrap();
-    for prompt in ["socratic.md", "review_solid.md", "break_design.md"] {
+    for prompt in [
+        "lesson.md",
+        "quiz.md",
+        "socratic.md",
+        "review_solid.md",
+        "break_design.md",
+    ] {
         fs::copy(
             repo_root.join("prompts").join(prompt),
             root.join("prompts").join(prompt),
@@ -104,9 +135,14 @@ fn parses_real_roadmap_and_config_toml() {
     let config: AppConfig = repo.load_config().expect("load config.toml");
     assert_eq!(config.coach.cmd, "agy");
     assert_eq!(
-        config.coach.args,
+        config.coach.print_args,
         vec!["--model", "gemini-pro-orchestrator-neon", "-p"]
     );
+    assert_eq!(
+        config.coach.interactive_args,
+        vec!["--model", "gemini-pro-orchestrator-neon", "-i"]
+    );
+    assert_eq!(config.coach.interactive_modes, vec![CoachMode::Quiz]);
     assert_eq!(config.coach.transport, PromptTransport::Arg);
 
     let roadmap: Roadmap = repo.load_roadmap().expect("load roadmap.toml");
@@ -221,30 +257,94 @@ fn coach_assembles_prompt_ignoring_build_artifacts_and_respects_dry_run() {
     fs::write(lab_dir.join("Cargo.lock"), "SHOULD_BE_IGNORED_LOCK").unwrap();
 
     let runner = MockRunner::new(true);
-    let dry = coach::execute_coach(&repo, &runner, CoachMode::Socratic, None, true)
+    let dry = coach::execute_coach(&repo, &runner, CoachMode::Socratic, None, true, None, false)
         .expect("dry run coach");
     assert!(runner.coach_calls.borrow().is_empty());
+    assert!(!dry.interactive);
     assert!(dry.prompt.contains("tuteur socratique"));
     assert!(dry.prompt.contains("s01_d01"));
     assert!(dry.prompt.contains("src/lib.rs"));
     assert!(!dry.prompt.contains("SHOULD_BE_IGNORED"));
 
-    let live = coach::execute_coach(&repo, &runner, CoachMode::ReviewSolid, None, false)
-        .expect("live coach");
+    let live = coach::execute_coach(
+        &repo,
+        &runner,
+        CoachMode::ReviewSolid,
+        None,
+        false,
+        None,
+        true,
+    )
+    .expect("live coach");
     assert_eq!(live.exit_code, Some(0));
+    assert_eq!(live.response_markdown.as_deref(), Some("# Réponse coach"));
     let calls = runner.coach_calls.borrow();
     assert_eq!(calls.len(), 1);
-    assert_eq!(calls[0].0.cmd, "agy");
-    assert_eq!(
-        calls[0].0.args,
-        vec!["--model", "gemini-pro-orchestrator-neon", "-p"]
-    );
-    assert_eq!(calls[0].0.transport, PromptTransport::Arg);
-    assert!(calls[0].1.contains("revue de code exigeante"));
+    assert_eq!(calls[0].coach.cmd, "agy");
+    assert!(!calls[0].interactive);
+    assert!(calls[0].capture_stdout);
+    assert!(calls[0].prompt.contains("revue de code exigeante"));
 }
 
 #[test]
-fn std_command_runner_sends_prompt_via_stdin_and_arg() {
+fn coach_lesson_and_quiz_filter_lab_context_and_resolve_interactive() {
+    let dir = setup_workspace_from_repo();
+    let repo = FsWorkspaceRepo::new(dir.path().to_path_buf());
+    today::execute_today(&repo).expect("init s01_d01");
+    fs::write(
+        dir.path().join("labs/s01_d01/pseudocode.md"),
+        "SECRET_PSEUDOCODE",
+    )
+    .unwrap();
+
+    let runner = MockRunner::new(true);
+
+    let lesson = coach::execute_coach(&repo, &runner, CoachMode::Lesson, None, false, None, true)
+        .expect("lesson coach");
+    assert!(!lesson.interactive);
+    assert!(!lesson.prompt.contains("SECRET_PSEUDOCODE"));
+    assert!(!lesson.prompt.contains("src/lib.rs"));
+    assert!(lesson.prompt.contains("Intuition"));
+
+    let quiz = coach::execute_coach(&repo, &runner, CoachMode::Quiz, None, false, None, true)
+        .expect("quiz coach");
+    assert!(quiz.interactive);
+    assert!(quiz.response_markdown.is_none());
+    assert!(!quiz.prompt.contains("SECRET_PSEUDOCODE"));
+    assert!(quiz.prompt.contains("UNE SEULE QUESTION À LA FOIS"));
+
+    let forced_print = coach::execute_coach(
+        &repo,
+        &runner,
+        CoachMode::Quiz,
+        None,
+        false,
+        Some(false),
+        true,
+    )
+    .expect("quiz forced print");
+    assert!(!forced_print.interactive);
+    assert_eq!(
+        forced_print.response_markdown.as_deref(),
+        Some("# Réponse coach")
+    );
+
+    let forced_interactive = coach::execute_coach(
+        &repo,
+        &runner,
+        CoachMode::Socratic,
+        None,
+        false,
+        Some(true),
+        true,
+    )
+    .expect("socratic forced interactive");
+    assert!(forced_interactive.interactive);
+    assert!(forced_interactive.response_markdown.is_none());
+}
+
+#[test]
+fn std_command_runner_sends_prompt_via_stdin_arg_and_captures_stdout() {
     let dir = TempDir::new().expect("create temp dir");
     let runner = StdCommandRunner;
     let prompt = "Ligne 1\nLigne 2 — éàç";
@@ -252,36 +352,57 @@ fn std_command_runner_sends_prompt_via_stdin_and_arg() {
     let stdin_out = dir.path().join("stdin_captured.txt");
     let stdin_cfg = CoachConfig {
         cmd: "sh".to_string(),
-        args: vec![
+        print_args: vec![
             "-c".to_string(),
-            "cat > \"$1\"".to_string(),
+            "cat > \"$1\" && printf \"# Titre\\n\"".to_string(),
             "_".to_string(),
             stdin_out.to_string_lossy().into_owned(),
         ],
+        interactive_args: vec![],
+        interactive_modes: vec![],
         transport: PromptTransport::Stdin,
     };
-    let code = runner
-        .run_coach(&stdin_cfg, prompt, dir.path())
+    let res = runner
+        .run_coach(&stdin_cfg, prompt, dir.path(), false, true)
         .expect("run stdin coach");
-    assert_eq!(code, 0);
+    assert_eq!(res.exit_code, 0);
+    assert_eq!(res.stdout.as_deref(), Some("# Titre\n"));
     assert_eq!(fs::read_to_string(&stdin_out).unwrap(), prompt);
 
     let arg_out = dir.path().join("arg_captured.txt");
     let arg_cfg = CoachConfig {
         cmd: "sh".to_string(),
-        args: vec![
+        print_args: vec![
             "-c".to_string(),
-            "printf \"%s\" \"$2\" > \"$1\"".to_string(),
+            "printf \"%s\" \"$2\" > \"$1\" && printf \"OK\"".to_string(),
             "_".to_string(),
             arg_out.to_string_lossy().into_owned(),
         ],
+        interactive_args: vec![
+            "-c".to_string(),
+            "printf \"INT:%s\" \"$2\" > \"$1\"".to_string(),
+            "_".to_string(),
+            arg_out.to_string_lossy().into_owned(),
+        ],
+        interactive_modes: vec![CoachMode::Quiz],
         transport: PromptTransport::Arg,
     };
-    let code_arg = runner
-        .run_coach(&arg_cfg, prompt, dir.path())
+    let res_arg = runner
+        .run_coach(&arg_cfg, prompt, dir.path(), false, true)
         .expect("run arg coach");
-    assert_eq!(code_arg, 0);
+    assert_eq!(res_arg.exit_code, 0);
+    assert_eq!(res_arg.stdout.as_deref(), Some("OK"));
     assert_eq!(fs::read_to_string(&arg_out).unwrap(), prompt);
+
+    let res_interactive = runner
+        .run_coach(&arg_cfg, prompt, dir.path(), true, true)
+        .expect("run interactive coach");
+    assert_eq!(res_interactive.exit_code, 0);
+    assert!(res_interactive.stdout.is_none());
+    assert_eq!(
+        fs::read_to_string(&arg_out).unwrap(),
+        format!("INT:{prompt}")
+    );
 }
 
 #[test]

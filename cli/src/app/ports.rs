@@ -35,7 +35,20 @@ pub trait WorkspaceRepo {
     fn append_journal_entry(&self, week: u32, entry: &str) -> Result<PathBuf>;
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CoachRunResult {
+    pub exit_code: i32,
+    pub stdout: Option<String>,
+}
+
 pub trait CommandRunner {
     fn run_in_dir(&self, cmd: &[String], working_dir: &Path) -> Result<CommandOutput>;
-    fn run_coach(&self, coach: &CoachConfig, prompt: &str, working_dir: &Path) -> Result<i32>;
+    fn run_coach(
+        &self,
+        coach: &CoachConfig,
+        prompt: &str,
+        working_dir: &Path,
+        interactive: bool,
+        capture_stdout: bool,
+    ) -> Result<CoachRunResult>;
 }

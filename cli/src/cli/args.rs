@@ -48,6 +48,25 @@ pub enum Commands {
         dry_run: bool,
 
         #[arg(
+            short = 'i',
+            long,
+            conflicts_with = "print",
+            help = "Force le mode interactif"
+        )]
+        interactive: bool,
+
+        #[arg(
+            short = 'p',
+            long,
+            conflicts_with = "interactive",
+            help = "Force le mode one-shot (non interactif)"
+        )]
+        print: bool,
+
+        #[arg(long, help = "Désactive le rendu Markdown terminal (sortie brute)")]
+        raw: bool,
+
+        #[arg(
             long,
             help = "Identifiant de session cible (par défaut : session courante)"
         )]
@@ -57,6 +76,8 @@ pub enum Commands {
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
 pub enum CoachModeArg {
+    Lesson,
+    Quiz,
     Socratic,
     #[value(name = "review_solid")]
     ReviewSolid,
@@ -67,6 +88,8 @@ pub enum CoachModeArg {
 impl From<CoachModeArg> for CoachMode {
     fn from(value: CoachModeArg) -> Self {
         match value {
+            CoachModeArg::Lesson => Self::Lesson,
+            CoachModeArg::Quiz => Self::Quiz,
             CoachModeArg::Socratic => Self::Socratic,
             CoachModeArg::ReviewSolid => Self::ReviewSolid,
             CoachModeArg::BreakDesign => Self::BreakDesign,

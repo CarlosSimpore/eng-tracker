@@ -13,6 +13,7 @@ anyhow = "1"
 chrono = { version = "0.4", features = ["serde"] }
 clap = { version = "4", features = ["derive", "env"] }
 serde = { version = "1", features = ["derive"] }
+termimad = "0.31"
 thiserror = "2"
 toml = "0.8"
 
