@@ -8,15 +8,16 @@ use tempfile::TempDir;
 use eng_tracker::app::ports::{CommandOutput, CommandRunner, WorkspaceRepo};
 use eng_tracker::app::{coach, status, today, verify};
 use eng_tracker::domain::coach::CoachMode;
-use eng_tracker::domain::config::AppConfig;
+use eng_tracker::domain::config::{AppConfig, CoachConfig, PromptTransport};
 use eng_tracker::domain::error::DomainError;
 use eng_tracker::domain::progress::Progress;
 use eng_tracker::domain::roadmap::Roadmap;
 use eng_tracker::infra::fs_repo::FsWorkspaceRepo;
+use eng_tracker::infra::process::StdCommandRunner;
 
 struct MockRunner {
     test_success: bool,
-    coach_calls: RefCell<Vec<(String, Vec<String>, String)>>,
+    coach_calls: RefCell<Vec<(CoachConfig, String)>>,
 }
 
 impl MockRunner {
@@ -46,16 +47,10 @@ impl CommandRunner for MockRunner {
         })
     }
 
-    fn run_coach(
-        &self,
-        cmd: &str,
-        args: &[String],
-        prompt: &str,
-        _working_dir: &Path,
-    ) -> Result<i32> {
+    fn run_coach(&self, coach: &CoachConfig, prompt: &str, _working_dir: &Path) -> Result<i32> {
         self.coach_calls
             .borrow_mut()
-            .push((cmd.to_string(), args.to_vec(), prompt.to_string()));
+            .push((coach.clone(), prompt.to_string()));
         Ok(0)
     }
 }
@@ -108,7 +103,11 @@ fn parses_real_roadmap_and_config_toml() {
 
     let config: AppConfig = repo.load_config().expect("load config.toml");
     assert_eq!(config.coach.cmd, "agy");
-    assert!(config.coach.args.is_empty());
+    assert_eq!(
+        config.coach.args,
+        vec!["--model", "gemini-pro-orchestrator-neon", "-p"]
+    );
+    assert_eq!(config.coach.transport, PromptTransport::Arg);
 
     let roadmap: Roadmap = repo.load_roadmap().expect("load roadmap.toml");
     assert_eq!(roadmap.program.duration_weeks, 12);
@@ -235,8 +234,54 @@ fn coach_assembles_prompt_ignoring_build_artifacts_and_respects_dry_run() {
     assert_eq!(live.exit_code, Some(0));
     let calls = runner.coach_calls.borrow();
     assert_eq!(calls.len(), 1);
-    assert_eq!(calls[0].0, "agy");
-    assert!(calls[0].2.contains("revue de code exigeante"));
+    assert_eq!(calls[0].0.cmd, "agy");
+    assert_eq!(
+        calls[0].0.args,
+        vec!["--model", "gemini-pro-orchestrator-neon", "-p"]
+    );
+    assert_eq!(calls[0].0.transport, PromptTransport::Arg);
+    assert!(calls[0].1.contains("revue de code exigeante"));
+}
+
+#[test]
+fn std_command_runner_sends_prompt_via_stdin_and_arg() {
+    let dir = TempDir::new().expect("create temp dir");
+    let runner = StdCommandRunner;
+    let prompt = "Ligne 1\nLigne 2 — éàç";
+
+    let stdin_out = dir.path().join("stdin_captured.txt");
+    let stdin_cfg = CoachConfig {
+        cmd: "sh".to_string(),
+        args: vec![
+            "-c".to_string(),
+            "cat > \"$1\"".to_string(),
+            "_".to_string(),
+            stdin_out.to_string_lossy().into_owned(),
+        ],
+        transport: PromptTransport::Stdin,
+    };
+    let code = runner
+        .run_coach(&stdin_cfg, prompt, dir.path())
+        .expect("run stdin coach");
+    assert_eq!(code, 0);
+    assert_eq!(fs::read_to_string(&stdin_out).unwrap(), prompt);
+
+    let arg_out = dir.path().join("arg_captured.txt");
+    let arg_cfg = CoachConfig {
+        cmd: "sh".to_string(),
+        args: vec![
+            "-c".to_string(),
+            "printf \"%s\" \"$2\" > \"$1\"".to_string(),
+            "_".to_string(),
+            arg_out.to_string_lossy().into_owned(),
+        ],
+        transport: PromptTransport::Arg,
+    };
+    let code_arg = runner
+        .run_coach(&arg_cfg, prompt, dir.path())
+        .expect("run arg coach");
+    assert_eq!(code_arg, 0);
+    assert_eq!(fs::read_to_string(&arg_out).unwrap(), prompt);
 }
 
 #[test]

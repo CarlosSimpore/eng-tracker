@@ -44,12 +44,7 @@ pub fn execute_coach(
         if config.coach.cmd.trim().is_empty() {
             bail!("`coach.cmd` ne peut pas être vide dans config.toml");
         }
-        let code = runner.run_coach(
-            &config.coach.cmd,
-            &config.coach.args,
-            &prompt,
-            repo.root_dir(),
-        )?;
+        let code = runner.run_coach(&config.coach, &prompt, repo.root_dir())?;
         Some(code)
     };
 

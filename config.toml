@@ -1,3 +1,7 @@
 [coach]
 cmd = "agy"
-args = []
+args = ["--model", "gemini-pro-orchestrator-neon", "-p"]
+transport = "arg"
+# Mode interactif (optionnel) :
+# args = ["--model", "gemini-pro-orchestrator-neon", "-i"]
+# transport = "arg"

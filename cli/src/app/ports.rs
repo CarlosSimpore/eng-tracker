@@ -2,7 +2,7 @@ use anyhow::Result;
 use std::path::{Path, PathBuf};
 
 use crate::domain::coach::{CoachMode, SourceFile};
-use crate::domain::config::AppConfig;
+use crate::domain::config::{AppConfig, CoachConfig};
 use crate::domain::progress::Progress;
 use crate::domain::roadmap::{Roadmap, Session};
 
@@ -37,11 +37,5 @@ pub trait WorkspaceRepo {
 
 pub trait CommandRunner {
     fn run_in_dir(&self, cmd: &[String], working_dir: &Path) -> Result<CommandOutput>;
-    fn run_coach(
-        &self,
-        cmd: &str,
-        args: &[String],
-        prompt: &str,
-        working_dir: &Path,
-    ) -> Result<i32>;
+    fn run_coach(&self, coach: &CoachConfig, prompt: &str, working_dir: &Path) -> Result<i32>;
 }
