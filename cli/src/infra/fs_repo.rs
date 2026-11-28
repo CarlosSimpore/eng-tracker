@@ -123,7 +123,10 @@ impl FsWorkspaceRepo {
                 }
                 Self::collect_dir_recursive(base, &path, files)?;
             } else if path.is_file() {
-                if name_str == "pseudocode.md" || name_str == "Cargo.lock" {
+                if matches!(
+                    name_str.as_ref(),
+                    "pseudocode.md" | "lesson.md" | "Cargo.lock"
+                ) {
                     continue;
                 }
                 if let Ok(content) = fs::read_to_string(&path) {
@@ -289,6 +292,26 @@ impl WorkspaceRepo for FsWorkspaceRepo {
         let content = fs::read_to_string(&path)
             .with_context(|| format!("impossible de lire '{}'", path.display()))?;
         Ok(Some(content))
+    }
+
+    fn save_lesson(&self, session_id: &str, content: &str) -> Result<PathBuf> {
+        let lab_dir = self.lab_dir(session_id);
+        fs::create_dir_all(&lab_dir)
+            .with_context(|| format!("impossible de créer '{}'", lab_dir.display()))?;
+
+        let tmp_path = lab_dir.join("lesson.md.tmp");
+        let target_path = lab_dir.join("lesson.md");
+
+        fs::write(&tmp_path, content)
+            .with_context(|| format!("impossible d'écrire '{}'", tmp_path.display()))?;
+        fs::rename(&tmp_path, &target_path).with_context(|| {
+            format!(
+                "impossible de remplacer '{}' par '{}'",
+                target_path.display(),
+                tmp_path.display()
+            )
+        })?;
+        Ok(target_path)
     }
 
     fn collect_lab_sources(&self, session_id: &str) -> Result<Vec<SourceFile>> {

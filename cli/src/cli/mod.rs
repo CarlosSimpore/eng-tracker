@@ -151,7 +151,14 @@ fn dispatch(cli: Cli) -> Result<ExitCode> {
                 return Ok(ExitCode::SUCCESS);
             }
             if let Some(md) = out.response_markdown.as_deref() {
-                markdown::render_markdown(md);
+                if use_markdown {
+                    markdown::render_markdown(md);
+                } else {
+                    print!("{md}");
+                }
+            }
+            if out.saved_lesson_path.is_some() {
+                eprintln!("Cours enregistré : labs/{}/lesson.md", out.session_id);
             }
             let code = out.exit_code.unwrap_or(0);
             if code == 0 {

@@ -72,7 +72,7 @@ impl CommandRunner for MockRunner {
         Ok(CoachRunResult {
             exit_code: 0,
             stdout: if capture_stdout {
-                Some("# Réponse coach".to_string())
+                Some("# Cours\n\nComplexité : $$\\Theta(n \\log n)$$".to_string())
             } else {
                 None
             },
@@ -277,7 +277,10 @@ fn coach_assembles_prompt_ignoring_build_artifacts_and_respects_dry_run() {
     )
     .expect("live coach");
     assert_eq!(live.exit_code, Some(0));
-    assert_eq!(live.response_markdown.as_deref(), Some("# Réponse coach"));
+    assert_eq!(
+        live.response_markdown.as_deref(),
+        Some("# Cours\n\nComplexité : $$\\Theta(n \\log n)$$")
+    );
     let calls = runner.coach_calls.borrow();
     assert_eq!(calls.len(), 1);
     assert_eq!(calls[0].coach.cmd, "agy");
@@ -305,11 +308,28 @@ fn coach_lesson_and_quiz_filter_lab_context_and_resolve_interactive() {
     assert!(!lesson.prompt.contains("SECRET_PSEUDOCODE"));
     assert!(!lesson.prompt.contains("src/lib.rs"));
     assert!(lesson.prompt.contains("Intuition"));
+    let saved_path = lesson.saved_lesson_path.expect("lesson.md saved");
+    assert!(saved_path.ends_with("labs/s01_d01/lesson.md"));
+    let saved_content = fs::read_to_string(&saved_path).unwrap();
+    assert_eq!(saved_content, "# Cours\n\nComplexité : Θ(n log n)");
+    assert_eq!(
+        lesson.response_markdown.as_deref(),
+        Some("# Cours\n\nComplexité : Θ(n log n)")
+    );
+
+    // lesson.md must be ignored when collecting lab sources for socratic/review_solid/break_design
+    let collected = repo.collect_lab_sources("s01_d01").unwrap();
+    assert!(collected.iter().all(|f| f.relative_path != "lesson.md"));
+    let socratic =
+        coach::execute_coach(&repo, &runner, CoachMode::Socratic, None, true, None, false)
+            .expect("socratic dry run");
+    assert!(!socratic.prompt.contains("Complexité : Θ(n log n)"));
 
     let quiz = coach::execute_coach(&repo, &runner, CoachMode::Quiz, None, false, None, true)
         .expect("quiz coach");
     assert!(quiz.interactive);
     assert!(quiz.response_markdown.is_none());
+    assert!(quiz.saved_lesson_path.is_none());
     assert!(!quiz.prompt.contains("SECRET_PSEUDOCODE"));
     assert!(quiz.prompt.contains("UNE SEULE QUESTION À LA FOIS"));
 
@@ -326,7 +346,7 @@ fn coach_lesson_and_quiz_filter_lab_context_and_resolve_interactive() {
     assert!(!forced_print.interactive);
     assert_eq!(
         forced_print.response_markdown.as_deref(),
-        Some("# Réponse coach")
+        Some("# Cours\n\nComplexité : $$\\Theta(n \\log n)$$")
     );
 
     let forced_interactive = coach::execute_coach(
