@@ -10,7 +10,7 @@ pub fn should_render_markdown(raw: bool) -> bool {
     !raw && io::stdout().is_terminal()
 }
 
-pub fn render_markdown(markdown: &str) {
+pub fn format_markdown_ansi(markdown: &str) -> String {
     let cleaned = sanitize_latex_for_terminal(markdown);
     let skin = build_dark_skin();
     let (cols, _) = termimad::terminal_size();
@@ -20,7 +20,11 @@ pub fn render_markdown(markdown: &str) {
         usize::from(cols).min(MAX_RENDER_WIDTH)
     };
     let formatted = FmtText::from(&skin, &cleaned, Some(width));
-    println!("{formatted}");
+    format!("{formatted}")
+}
+
+pub fn render_markdown(markdown: &str) {
+    println!("{}", format_markdown_ansi(markdown));
 }
 
 fn build_dark_skin() -> MadSkin {

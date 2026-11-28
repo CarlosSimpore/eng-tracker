@@ -72,6 +72,38 @@ pub enum Commands {
         )]
         session: Option<String>,
     },
+
+    #[command(about = "Relit localement la leçon enregistrée d'une session")]
+    Read {
+        #[arg(help = "Identifiant de session (par défaut : session courante)")]
+        session_id: Option<String>,
+
+        #[arg(long, help = "Affiche le Markdown brut sur stdout sans rendu ni pager")]
+        raw: bool,
+
+        #[arg(
+            long,
+            help = "Affiche le rendu terminal directement sans passer par less"
+        )]
+        no_pager: bool,
+    },
+
+    #[command(about = "Ouvre un dialogue interactif avec le tuteur sur la leçon enregistrée")]
+    Ask {
+        #[arg(help = "Identifiant de session (par défaut : session courante)")]
+        session_id: Option<String>,
+
+        #[arg(
+            short = 'q',
+            long,
+            value_name = "TEXT",
+            help = "Question initiale pour démarrer directement la discussion"
+        )]
+        question: Option<String>,
+
+        #[arg(long, help = "Affiche le prompt assemblé sur stdout sans lancer agy")]
+        dry_run: bool,
+    },
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum)]

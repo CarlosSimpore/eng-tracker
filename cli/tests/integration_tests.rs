@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use tempfile::TempDir;
 
 use eng_tracker::app::ports::{CoachRunResult, CommandOutput, CommandRunner, WorkspaceRepo};
-use eng_tracker::app::{coach, status, today, verify};
+use eng_tracker::app::{ask, coach, read, status, today, verify};
 use eng_tracker::domain::coach::CoachMode;
 use eng_tracker::domain::config::{AppConfig, CoachConfig, PromptTransport};
 use eng_tracker::domain::error::DomainError;
@@ -106,6 +106,7 @@ fn setup_workspace_from_repo() -> TempDir {
     )
     .unwrap();
     for prompt in [
+        "ask.md",
         "lesson.md",
         "quiz.md",
         "socratic.md",
@@ -453,4 +454,108 @@ fn today_scaffolds_python_and_markdown_labs() {
     assert!(dir.path().join("labs/s01_d06/pseudocode.md").is_file());
     assert!(dir.path().join("labs/s01_d06/adr-001.md").is_file());
     assert!(dir.path().join("labs/s01_d06/build-in-public.md").is_file());
+}
+
+#[test]
+fn read_lesson_returns_saved_content_or_clear_errors() {
+    let dir = setup_workspace_from_repo();
+    let repo = FsWorkspaceRepo::new(dir.path().to_path_buf());
+    let runner = MockRunner::new(true);
+
+    // 1. Missing lesson for current session (s01_d01)
+    let missing_err = read::execute_read(&repo, None).unwrap_err();
+    assert_eq!(
+        missing_err.to_string(),
+        "Aucune leçon enregistrée pour s01_d01. Lancez d'abord : track coach lesson"
+    );
+
+    // 2. Unknown session id
+    let unknown_err = read::execute_read(&repo, Some("s99_d99")).unwrap_err();
+    let domain_err = unknown_err.downcast_ref::<DomainError>();
+    assert!(matches!(domain_err, Some(DomainError::SessionNotFound(_))));
+
+    // 3. Generate lesson for current session via coach and read it back (default & explicit)
+    coach::execute_coach(&repo, &runner, CoachMode::Lesson, None, false, None, true)
+        .expect("generate s01_d01 lesson");
+
+    let current_read = read::execute_read(&repo, None).expect("read current lesson");
+    assert_eq!(current_read.session.id, "s01_d01");
+    assert_eq!(current_read.content, "# Cours\n\nComplexité : Θ(n log n)");
+
+    // 4. Generate and read an explicit non-current session (s01_d03)
+    repo.save_lesson("s01_d03", "# Algèbre linéaire\n\nNorme L2")
+        .expect("save s01_d03 lesson");
+    let explicit_read = read::execute_read(&repo, Some("s01_d03")).expect("read explicit lesson");
+    assert_eq!(explicit_read.session.id, "s01_d03");
+    assert_eq!(explicit_read.content, "# Algèbre linéaire\n\nNorme L2");
+}
+
+#[test]
+fn ask_requires_lesson_and_runs_interactive_with_optional_question() {
+    let dir = setup_workspace_from_repo();
+    let repo = FsWorkspaceRepo::new(dir.path().to_path_buf());
+    let runner = MockRunner::new(true);
+
+    // 1. Missing lesson for current session (s01_d01)
+    let missing_err = ask::execute_ask(&repo, &runner, None, None, false).unwrap_err();
+    assert_eq!(
+        missing_err.to_string(),
+        "Aucune leçon enregistrée pour s01_d01. Lancez d'abord : track coach lesson"
+    );
+    assert!(runner.coach_calls.borrow().is_empty());
+
+    // 2. Unknown session id
+    let unknown_err = ask::execute_ask(&repo, &runner, Some("s99_d99"), None, false).unwrap_err();
+    let domain_err = unknown_err.downcast_ref::<DomainError>();
+    assert!(matches!(domain_err, Some(DomainError::SessionNotFound(_))));
+
+    // 3. Save lesson and test dry-run without question
+    repo.save_lesson("s01_d01", "# Cours\n\nInvariant de boucle")
+        .expect("save lesson");
+    let dry = ask::execute_ask(&repo, &runner, None, None, true).expect("ask dry run");
+    assert!(runner.coach_calls.borrow().is_empty());
+    assert!(dry.exit_code.is_none());
+    assert!(dry.prompt.contains("tuteur de révision interactif"));
+    assert!(dry.prompt.contains("Invariant de boucle"));
+    assert!(!dry.prompt.contains("Question initiale de l'apprenant"));
+
+    // 4. Live interactive invocation with explicit session & question
+    repo.save_lesson("s01_d03", "# Algèbre\n\nProduit scalaire")
+        .expect("save s01_d03 lesson");
+    let live = ask::execute_ask(
+        &repo,
+        &runner,
+        Some("s01_d03"),
+        Some("Comment interpréter le cosinus ?"),
+        false,
+    )
+    .expect("ask live");
+    assert_eq!(live.exit_code, Some(0));
+    let calls = runner.coach_calls.borrow();
+    assert_eq!(calls.len(), 1);
+    assert!(calls[0].interactive);
+    assert!(!calls[0].capture_stdout);
+    assert!(calls[0].prompt.contains("Produit scalaire"));
+    assert!(calls[0].prompt.contains("Comment interpréter le cosinus ?"));
+}
+
+#[test]
+fn std_command_runner_rejects_oversized_arg_prompt() {
+    let dir = TempDir::new().expect("create temp dir");
+    let runner = StdCommandRunner;
+    let oversized = "x".repeat(130 * 1024);
+    let cfg = CoachConfig {
+        cmd: "sh".to_string(),
+        print_args: vec![],
+        interactive_args: vec!["-c".to_string(), "true".to_string()],
+        interactive_modes: vec![],
+        transport: PromptTransport::Arg,
+    };
+
+    let err = runner
+        .run_coach(&cfg, &oversized, dir.path(), true, false)
+        .unwrap_err();
+    assert!(err
+        .to_string()
+        .contains("dépasse la limite d'argument Linux"));
 }

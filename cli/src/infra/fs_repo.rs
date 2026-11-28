@@ -294,6 +294,10 @@ impl WorkspaceRepo for FsWorkspaceRepo {
         Ok(Some(content))
     }
 
+    fn read_lesson(&self, session_id: &str) -> Result<Option<String>> {
+        self.read_lab_file(session_id, "lesson.md")
+    }
+
     fn save_lesson(&self, session_id: &str, content: &str) -> Result<PathBuf> {
         let lab_dir = self.lab_dir(session_id);
         fs::create_dir_all(&lab_dir)
@@ -334,6 +338,12 @@ impl WorkspaceRepo for FsWorkspaceRepo {
 
     fn read_prompt_template(&self, mode: CoachMode) -> Result<String> {
         let path = self.root.join("prompts").join(mode.template_filename());
+        fs::read_to_string(&path)
+            .with_context(|| format!("impossible de lire le prompt '{}'", path.display()))
+    }
+
+    fn read_ask_template(&self) -> Result<String> {
+        let path = self.root.join("prompts/ask.md");
         fs::read_to_string(&path)
             .with_context(|| format!("impossible de lire le prompt '{}'", path.display()))
     }

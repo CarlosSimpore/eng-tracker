@@ -111,6 +111,44 @@ pub fn assemble_coach_prompt(
     out
 }
 
+pub fn assemble_ask_prompt(
+    template: &str,
+    session: &Session,
+    lesson_content: &str,
+    question: Option<&str>,
+) -> String {
+    let mut out = String::new();
+    out.push_str(template.trim());
+    out.push_str("\n\n---\n\n");
+
+    let _ = writeln!(
+        out,
+        "## Session courante : {} — {}",
+        session.id, session.title
+    );
+    let _ = writeln!(out, "- **Semaine** : {}", session.week);
+    let _ = writeln!(out, "- **Pilier** : {}", session.pillar);
+    let _ = writeln!(out, "- **Type de lab** : {}", session.lab_type);
+    let _ = writeln!(out, "- **Objectif** : {}", session.objective);
+
+    out.push_str("\n### Notions clés\n");
+    for concept in &session.key_concepts {
+        let _ = writeln!(out, "- {concept}");
+    }
+
+    out.push_str("\n---\n\n## Leçon enregistrée (`lesson.md`)\n\n");
+    out.push_str(lesson_content.trim());
+    out.push('\n');
+
+    if let Some(q) = question.map(str::trim).filter(|q| !q.is_empty()) {
+        out.push_str("\n---\n\n## Question initiale de l'apprenant\n\n");
+        out.push_str(q);
+        out.push('\n');
+    }
+
+    out
+}
+
 fn fence_lang(path: &str) -> &'static str {
     if path.ends_with(".rs") {
         "rust"
@@ -518,5 +556,29 @@ mod tests {
             assert!(prompt.contains("src/lib.rs"));
             assert!(prompt.contains("pub fn solve()"));
         }
+    }
+
+    #[test]
+    fn assemble_ask_prompt_handles_optional_initial_question() {
+        let session = sample_session();
+        let lesson = "# Cours\n\nContenu de la leçon";
+
+        let without_q = assemble_ask_prompt("# Ask Template", &session, lesson, None);
+        assert!(without_q.contains("# Ask Template"));
+        assert!(without_q.contains("s01_d01 — Big-O"));
+        assert!(without_q.contains("Contenu de la leçon"));
+        assert!(!without_q.contains("Question initiale de l'apprenant"));
+
+        let empty_q = assemble_ask_prompt("# Ask Template", &session, lesson, Some("   "));
+        assert!(!empty_q.contains("Question initiale de l'apprenant"));
+
+        let with_q = assemble_ask_prompt(
+            "# Ask Template",
+            &session,
+            lesson,
+            Some("Pourquoi Θ(n log n) ?"),
+        );
+        assert!(with_q.contains("Question initiale de l'apprenant"));
+        assert!(with_q.contains("Pourquoi Θ(n log n) ?"));
     }
 }

@@ -1,11 +1,12 @@
 pub mod args;
 mod markdown;
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use clap::Parser;
-use std::process::ExitCode;
+use std::io::{ErrorKind, Write};
+use std::process::{Command, ExitCode, Stdio};
 
-use crate::app::{coach, status, today, verify};
+use crate::app::{ask, coach, read, status, today, verify};
 use crate::infra::fs_repo::FsWorkspaceRepo;
 use crate::infra::process::StdCommandRunner;
 use args::{Cli, Commands};
@@ -167,5 +168,82 @@ fn dispatch(cli: Cli) -> Result<ExitCode> {
                 Ok(ExitCode::from(u8::try_from(code).unwrap_or(1)))
             }
         }
+
+        Commands::Read {
+            session_id,
+            raw,
+            no_pager,
+        } => {
+            let out = read::execute_read(&repo, session_id.as_deref())?;
+            if !markdown::should_render_markdown(raw) {
+                print!("{}", out.content);
+                return Ok(ExitCode::SUCCESS);
+            }
+
+            let rendered = markdown::format_markdown_ansi(&out.content);
+            if no_pager {
+                println!("{rendered}");
+                return Ok(ExitCode::SUCCESS);
+            }
+
+            display_with_pager(&rendered)?;
+            Ok(ExitCode::SUCCESS)
+        }
+
+        Commands::Ask {
+            session_id,
+            question,
+            dry_run,
+        } => {
+            let out = ask::execute_ask(
+                &repo,
+                &runner,
+                session_id.as_deref(),
+                question.as_deref(),
+                dry_run,
+            )?;
+            if dry_run {
+                print!("{}", out.prompt);
+                return Ok(ExitCode::SUCCESS);
+            }
+            let code = out.exit_code.unwrap_or(0);
+            if code == 0 {
+                Ok(ExitCode::SUCCESS)
+            } else {
+                Ok(ExitCode::from(u8::try_from(code).unwrap_or(1)))
+            }
+        }
     }
+}
+
+fn display_with_pager(rendered: &str) -> Result<()> {
+    let mut child = match Command::new("less")
+        .args(["-FRX"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::inherit())
+        .stderr(Stdio::inherit())
+        .spawn()
+    {
+        Ok(child) => child,
+        Err(err) if err.kind() == ErrorKind::NotFound => {
+            println!("{rendered}");
+            return Ok(());
+        }
+        Err(err) => return Err(err).context("impossible de lancer le pager `less`"),
+    };
+
+    {
+        let mut stdin = child
+            .stdin
+            .take()
+            .ok_or_else(|| anyhow::anyhow!("stdin du pager `less` indisponible"))?;
+        if let Err(err) = stdin.write_all(rendered.as_bytes()) {
+            if err.kind() != ErrorKind::BrokenPipe {
+                return Err(err).context("impossible d'écrire vers le pager `less`");
+            }
+        }
+    }
+
+    child.wait().context("attente du pager `less` échouée")?;
+    Ok(())
 }

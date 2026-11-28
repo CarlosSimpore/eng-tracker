@@ -128,7 +128,9 @@ fn run_coach_stdin(
     }
 }
 
-fn resolve_prompt_args(base_args: &[String], prompt: &str) -> Vec<String> {
+const MAX_ARG_PROMPT_BYTES: usize = 128 * 1024 - 1024;
+
+fn resolve_prompt_args(base_args: &[String], prompt: &str) -> Result<Vec<String>> {
     let mut resolved_args = Vec::with_capacity(base_args.len() + 1);
     let mut replaced = false;
     for arg in base_args {
@@ -142,7 +144,15 @@ fn resolve_prompt_args(base_args: &[String], prompt: &str) -> Vec<String> {
     if !replaced {
         resolved_args.push(prompt.to_string());
     }
-    resolved_args
+    for arg in &resolved_args {
+        if arg.len() > MAX_ARG_PROMPT_BYTES {
+            bail!(
+                "le prompt ({} octets) dépasse la limite d'argument Linux (~128 Ko) ; utilisez `--dry-run`",
+                arg.len()
+            );
+        }
+    }
+    Ok(resolved_args)
 }
 
 fn run_coach_arg_inherit(
@@ -151,7 +161,7 @@ fn run_coach_arg_inherit(
     prompt: &str,
     working_dir: &Path,
 ) -> Result<ExitStatus> {
-    let resolved_args = resolve_prompt_args(base_args, prompt);
+    let resolved_args = resolve_prompt_args(base_args, prompt)?;
     Command::new(cmd)
         .args(&resolved_args)
         .current_dir(working_dir)
@@ -174,7 +184,7 @@ fn run_coach_arg(
         return Ok((status, None));
     }
 
-    let resolved_args = resolve_prompt_args(base_args, prompt);
+    let resolved_args = resolve_prompt_args(base_args, prompt)?;
     let output = Command::new(cmd)
         .args(&resolved_args)
         .current_dir(working_dir)
